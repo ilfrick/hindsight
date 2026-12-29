@@ -1,0 +1,106 @@
+name: nicola-hindsight-memory
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.1-pg17@sha256:99a149d3c84cfb0f32d8da7d72737e4643468787220af2223418730f8e9e9cdc
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: hindsight
+      POSTGRES_USER: hindsight
+      POSTGRES_PASSWORD: ${HINDSIGHT_DB_PASSWORD:?set HINDSIGHT_DB_PASSWORD in .env}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./initdb/01-vector.sql:/docker-entrypoint-initdb.d/01-vector.sql:ro
+    shm_size: 256mb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    networks:
+      - hindsight
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  api:
+    hostname: nicola-hindsight-api
+    image: nicola-hindsight-api:1.2.3-static-keys-bd230e8
+    build:
+      context: ./vendor/hindsight-static-keys-tenant
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    stop_grace_period: 60s
+    init: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      HINDSIGHT_API_DATABASE_URL: postgresql://hindsight:${HINDSIGHT_DB_PASSWORD}@postgres:5432/hindsight
+      HINDSIGHT_API_VECTOR_EXTENSION: pgvector
+      HINDSIGHT_API_LLM_PROVIDER: ollama
+      HINDSIGHT_API_LLM_BASE_URL: http://192.168.10.20:11435/v1
+      HINDSIGHT_API_LLM_MODEL: qwen3:4b-instruct-2507-q4_K_M
+      HINDSIGHT_API_LLM_OLLAMA_NUM_CTX: "8192"
+      HINDSIGHT_API_LLM_SUPPORTS_STRING_PATTERN: "true"
+      HINDSIGHT_API_LLM_MAX_CONCURRENT: "1"
+      HINDSIGHT_API_LLM_TIMEOUT: "1200"
+      HINDSIGHT_API_REFLECT_LLM_TIMEOUT: "180"
+      HINDSIGHT_API_REFLECT_WALL_TIMEOUT: "420"
+      HINDSIGHT_API_REFLECT_MAX_ITERATIONS: "4"
+      HINDSIGHT_API_REFLECT_MAX_CONTEXT_TOKENS: "12000"
+      HINDSIGHT_API_RETAIN_MAX_COMPLETION_TOKENS: "4096"
+      HINDSIGHT_API_RETAIN_OPTIONAL_FACT_DIMENSIONS: "true"
+      HINDSIGHT_API_FAIL_ON_EXTRACTION_ERRORS: "true"
+      HINDSIGHT_API_EMBEDDINGS_PROVIDER: openai
+      HINDSIGHT_API_EMBEDDINGS_OPENAI_API_KEY: local-ollama
+      HINDSIGHT_API_EMBEDDINGS_OPENAI_BASE_URL: http://192.168.10.20:11436/v1
+      HINDSIGHT_API_EMBEDDINGS_OPENAI_MODEL: qwen3-embedding:0.6b
+      HINDSIGHT_API_EMBEDDINGS_OPENAI_DIMENSIONS: "1024"
+      HINDSIGHT_API_EMBEDDINGS_MAX_INPUT_TOKENS: "1024"
+      HINDSIGHT_API_EMBEDDINGS_QUERY_PREFIX: "Instruct: Given a question about past conversations, retrieve relevant passages that answer the question\nQuery: "
+      HINDSIGHT_API_EMBEDDINGS_PASSAGE_PREFIX: ""
+      HINDSIGHT_API_RERANKER_PROVIDER: local
+      HINDSIGHT_API_TENANT_EXTENSION: hindsight_ext_static_keys_tenant:StaticKeysTenantExtension
+      HINDSIGHT_API_TENANT_USERS: "nicola:${HINDSIGHT_API_KEY:?set HINDSIGHT_API_KEY in .env},nicola:${HINDSIGHT_HERMES_API_KEY:?set HINDSIGHT_HERMES_API_KEY in .env}"
+      HINDSIGHT_API_TENANT_SCHEMA_PREFIX: user
+      HINDSIGHT_API_HOST: 0.0.0.0
+      HINDSIGHT_API_PORT: "8888"
+      HINDSIGHT_API_WORKERS: "1"
+      HINDSIGHT_API_ACCESS_LOG: "false"
+      HINDSIGHT_API_STORE_DOCUMENT_TEXT: "true"
+    ports:
+      - "127.0.0.1:8888:8888"
+      - "192.168.10.20:8888:8888"
+    shm_size: 1g
+    mem_limit: 8g
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8888/health', timeout=5).read()"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 180s
+    networks:
+      - hindsight
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+networks:
+  hindsight:
+    name: nicola_hindsight
+
+volumes:
+  postgres-data:
+    name: nicola_hindsight_postgres_data
