@@ -23,7 +23,7 @@ application code comes from upstream.
 
 ## Configuration choices
 
-- LLM: `qwen3:4b-instruct-2507-q4_K_M`, context 8192.
+- LLM: `qwen3:4b-instruct-2507-q4_K_M`, context 7168.
 - Embeddings: `qwen3-embedding:0.6b`, 1024 dimensions, max input 1024 tokens
   (re-embedded with `hindsight-admin reembed --schema user_nicola` and then
   `reembed --finish --schema user_nicola`).
